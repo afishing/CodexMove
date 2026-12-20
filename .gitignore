@@ -1,0 +1,34 @@
+# Local projects, transcripts, snapshots and archives must stay private.
+.codex/
+**/sessions/
+**/archived_sessions/
+project-migration-backups/
+*.sqlite*
+*.db
+*.jsonl*
+*.zip
+*.7z
+*.bak
+.env
+.env.*
+auth.json
+manifest.json
+manifest.sha256
+
+# Build output and IDE state
+/build/
+/artifacts/
+.vs/
+obj/
+bin/
+*.exe
+*.pdb
+*.tmp
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# The only redistributable archive is built from the allowlist in Build.ps1.
+!/CodexMove-Windows-x64.zip
+
