@@ -15,7 +15,7 @@ internal sealed class Window : Form {
         Teal=Color.FromArgb(0,104,91), Light=Color.FromArgb(231,243,240),
         Cloud=Color.FromArgb(242,245,247), Alert=Color.FromArgb(138,68,11);
     static readonly string StartFolder=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    Button export,import,browse,choose,scan,run;
+    Button export,import,browse,choose,scan,run,verify;
     TextBox from,to,status;
     Label how,fromLabel,toLabel,summary,notice;
     ListBox chats;
@@ -55,7 +55,9 @@ internal sealed class Window : Form {
         to.TextChanged+=(s,e)=>{trust.Checked=false;RefreshButtons();};
         scan=Btn("检查会话",26,275,122,34);
         scan.Click+=(s,e)=>Go(false);
-        summary=Txt("",161,274,555,36);
+        verify=Btn("独立校验 ZIP…",574,275,142,34);
+        verify.Click+=(s,e)=>VerifyPackage();
+        summary=Txt("",161,274,408,36);
         chats=new ListBox {IntegralHeight=false,HorizontalScrollbar=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Cloud,ForeColor=Ink};
         Place(chats,26,319,690,108);
         notice=Txt("",26,430,690,50);notice.ForeColor=Alert;
@@ -108,6 +110,7 @@ internal sealed class Window : Form {
         if(run==null)return;
         foreach(Control c in new Control[]{export,import,browse,choose,from,to})c.Enabled=!busy;
         trust.Enabled=!busy&&model!=null;
+        verify.Enabled=!busy;
         scan.Enabled=!busy&&!String.IsNullOrWhiteSpace(from.Text);
         scan.BackColor=scan.Enabled?Light:Cloud;
         run.Enabled=trust.Enabled&&trust.Checked&&!String.IsNullOrWhiteSpace(to.Text);
@@ -152,6 +155,26 @@ internal sealed class Window : Form {
         if(b.Notices.Count>0)notice.Text=String.Join(" ",b.Notices);
         status.Text=(isImport?"备份目录  "+t.BackupParent:"来源  "+b.Root)+"\r\n索引  "+t.Db;
         if(b.Notices.Count>0)MessageBox.Show(this,String.Join("\r\n",b.Notices)+"\r\n\r\n请确认可接受这些限制后再继续。","部分内容未包含",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+    }
+    async void VerifyPackage() {
+        if(busy)return;
+        string path;
+        using(var dialog=new OpenFileDialog {Title="仅校验本人生成的迁移包，不执行导入",Filter="项目迁移包 (*.zip)|*.zip",CheckFileExists=true,RestoreDirectory=true,InitialDirectory=StartFolder}) {
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            path=dialog.FileName;
+        }
+        // Keep this separate from import review and never grant permission to import.
+        trust.Checked=false;
+        var previous=status.Text;
+        busy=true;RefreshButtons();status.Text="正在逐项校验 ZIP，未执行导入…";
+        try {
+            var result=await Task.Run(()=>Transfer.VerificationSummary(Transfer.VerifyArchive(path)));
+            MessageBox.Show(this,result,"独立校验  ·  "+Path.GetFileName(path),MessageBoxButtons.OK,MessageBoxIcon.Information);
+        } catch(Exception ex) {
+            MessageBox.Show(this,ex.Message,"校验未通过",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        } finally {
+            status.Text=previous;busy=false;RefreshButtons();
+        }
     }
     async void Go(bool action) {
         if(busy)return;

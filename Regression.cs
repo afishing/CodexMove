@@ -126,6 +126,13 @@ internal static class Regression
         src.Export(src.Scan(from), zip);
         var ids = Transfer.Preview(zip).Chats.Select(c => c.Id()).ToList();
         Check(ids.Count == 2 && ids.Contains(current) && ids.Contains(archived), "Incorrect export selection");
+        var original = File.ReadAllBytes(zip);
+        var verified = Transfer.VerifyArchive(zip);
+        var summary = Transfer.VerificationSummary(verified);
+        Check(summary.Contains("项目文件  1 个") && summary.Contains("会话  2 条（含归档 1 条）"),
+              "Read-only verification summary has incorrect counts");
+        Check(File.ReadAllBytes(zip).SequenceEqual(original) && !Directory.Exists(to), "Verification changed data");
+        VerifyOld(dst.Db, existing, old, 1);
         var hash = Transfer.ManifestHash(zip);
         Reject(() => dst.Import(zip, to, delegate {}, "stale"), "stale preview");
         Reject(() => dst.Import(zip, old, delegate {}, hash), "existing directory");
@@ -135,6 +142,8 @@ internal static class Regression
         {
             using (var s = z.GetEntry("project/data.bin").Open()) s.WriteByte(7);
         }
+        Reject(() => Transfer.VerifyArchive(damaged), "same-length tampering during read-only verification");
+        Console.WriteLine("PASS  Read-only archive check, totals and detection of damaged file contents");
         Reject(() => dst.Import(damaged, to, delegate {}, hash), "same-length file tampering");
         Check(!Directory.Exists(to), "Failed import published a project");
         Console.WriteLine("PASS  Project selection, preview binding, file integrity and overwrite protection");
