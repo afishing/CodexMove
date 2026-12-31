@@ -191,10 +191,38 @@ internal static class Regression
         Console.WriteLine("PASS  Duplicate rejection and preservation of existing chats");
     }
 
+    static string MapHeader(string value)
+    {
+        const string prefix = "{\"type\":\"session_meta\",\"payload\":{\"id\":\"sample\",\"cwd\":\"D:\\\\old\",\"extra\":";
+        var utf8 = new System.Text.UTF8Encoding(false, true);
+        using (var input = new MemoryStream(utf8.GetBytes(prefix + value + "}}")))
+        using (var output = new MemoryStream())
+        {
+            LogMapper.Map(input, output, "sample", @"D:\old", @"E:\new", @"D:\home", @"E:\home");
+            return utf8.GetString(output.ToArray());
+        }
+    }
+
+    static void CheckJsonTokens()
+    {
+        foreach (var invalid in new[] {
+            "undefined", "nul", "NaN", "01", "-01", "1.", ".2", "1e", "1e+", "1true",
+            "\"bad\\x\"", "\"bad\\u12xz\"", "\"bad\\u123\"", "[true,\u00a0false]"
+        })
+            Reject(() => MapHeader(invalid), "malformed JSON value " + invalid);
+
+        const string valid = "[ null,\r true,\tfalse, -0, -0.5E+4, 1e-8, 99999999999999999999999999999999999999, \"\\u4e2d\\n\\/\" ]";
+        var mapped = MapHeader(valid);
+        Check(mapped.Contains("\"cwd\":\"E:\\\\new\"") && mapped.Contains("\"extra\":" + valid),
+              "Valid tokens or their spelling changed during path mapping");
+        Console.WriteLine("PASS  JSON literals, numbers, whitespace and string escapes in session metadata");
+    }
+
     static int Main()
     {
         try
         {
+            CheckJsonTokens();
             Run(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Guid.NewGuid().ToString("N")));
             return 0;
         }
