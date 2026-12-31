@@ -246,20 +246,33 @@ internal sealed class Transfer {
                 }
             }
             Progress("正在复核压缩包，请勿移除磁盘…");
-            using(var z=OpenZip(tmp)) {
-                var v=Load(z);
-                foreach(var a in v.Parts.Where(x=>x.Hash!=null)) Verify(z,a,Stream.Null);
-                foreach(var c in v.Chats) {
-                    try {
-                        using(var input=z.GetEntry("history/"+c.Log).Open())
-                            LogMapper.Map(input,Stream.Null,c.Id(),v.Root,v.Root,v.Home,v.Home);
-                    } catch(InvalidDataException ex) {
-                        throw new InvalidDataException("会话无法恢复，请核对它的原始项目目录。\r\n"+c.Id()+"\r\n"+ex.Message,ex);
-                    }
-                }
-            }
+            VerifyArchive(tmp);
             File.Move(tmp,path);made=false;
         } finally {if(made && File.Exists(tmp)) File.Delete(tmp);}
+    }
+    // Read the archive only. No local Codex installation or database is required.
+    internal static Bundle VerifyArchive(string archive) {
+        using(var z=OpenZip(Abs(archive))) {
+            var v=Load(z);
+            foreach(var a in v.Parts.Where(x=>x.Hash!=null)) Verify(z,a,Stream.Null);
+            foreach(var c in v.Chats) {
+                try {
+                    using(var input=z.GetEntry("history/"+c.Log).Open())
+                        LogMapper.Map(input,Stream.Null,c.Id(),v.Root,v.Root,v.Home,v.Home);
+                } catch(InvalidDataException ex) {
+                    throw new InvalidDataException("会话无法恢复，请核对它的原始项目目录。\r\n"+c.Id()+"\r\n"+ex.Message,ex);
+                }
+            }
+            return v;
+        }
+    }
+    internal static string VerificationSummary(Bundle bundle) {
+        var files=bundle.Parts.Where(p=>p.Hash!=null).ToList();
+        return "迁移包完整性校验通过\r\n\r\n项目文件  "+files.Count(p=>p.Path.StartsWith("project/",StringComparison.Ordinal))+
+            " 个\r\n会话  "+bundle.Chats.Count+" 条（含归档 "+bundle.Chats.Count(c=>Val(c.Values,"archived")=="1")+
+            " 条）\r\n解压后文件与会话共  "+files.Sum(p=>p.Length).ToString("N0")+" 字节"+
+            "\r\n\r\n已核对清单、文件长度、SHA-256 和会话路径。未写入本机数据。"+
+            "\r\n校验不能证明迁移包来源可信，也未检查目标机兼容性。";
     }
     static ZipArchive OpenZip(string file) {return ZipFile.Open(file,ZipArchiveMode.Read,Utf);}
     static void Verify(ZipArchive z,Part a,Stream output) {

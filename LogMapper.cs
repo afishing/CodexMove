@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 // Only rewrite string tokens at known, structural JSON paths. Never serialize
@@ -112,6 +113,10 @@ internal static class LogMapper
 
     private sealed class Record
     {
+        // Validate JSON spelling without converting large numbers to .NET numeric types.
+        private static readonly Regex Primitive = new Regex(
+            @"\G(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)",
+            RegexOptions.CultureInvariant);
         private readonly string s;
         private readonly Paths paths;
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue };
@@ -219,8 +224,9 @@ internal static class LogMapper
             }
             if (c != '"')
             {
-                while (pos < s.Length && ",]} \r\n\t".IndexOf(s[pos]) < 0) pos++;
-                if (start == pos) throw new FormatException();
+                Match token = Primitive.Match(s, pos);
+                if (!token.Success) throw new FormatException();
+                pos += token.Length;
                 return;
             }
             bool path = IsPath(key);
@@ -247,7 +253,18 @@ internal static class LogMapper
             while (pos < s.Length)
             {
                 char c = s[pos++];
-                if (c == '\\') { pos++; continue; }
+                if (c == '\\')
+                {
+                    if (pos >= s.Length) throw new FormatException();
+                    char escape = s[pos++];
+                    if (escape == 'u')
+                    {
+                        for (int i = 0; i < 4; i++)
+                            if (pos >= s.Length || !Uri.IsHexDigit(s[pos++])) throw new FormatException();
+                    }
+                    else if ("\"\\/bfnrt".IndexOf(escape) < 0) throw new FormatException();
+                    continue;
+                }
                 if (c < 32) throw new FormatException();
                 if (c == '"')
                 {
@@ -259,7 +276,7 @@ internal static class LogMapper
             }
             throw new FormatException();
         }
-        private void White() { while (pos < s.Length && Char.IsWhiteSpace(s[pos])) pos++; }
+        private void White() { while (pos < s.Length && " \t\r\n".IndexOf(s[pos]) >= 0) pos++; }
         private bool Take(char ch)
         {
             White();

@@ -126,6 +126,13 @@ internal static class Regression
         src.Export(src.Scan(from), zip);
         var ids = Transfer.Preview(zip).Chats.Select(c => c.Id()).ToList();
         Check(ids.Count == 2 && ids.Contains(current) && ids.Contains(archived), "Incorrect export selection");
+        var original = File.ReadAllBytes(zip);
+        var verified = Transfer.VerifyArchive(zip);
+        var summary = Transfer.VerificationSummary(verified);
+        Check(summary.Contains("项目文件  1 个") && summary.Contains("会话  2 条（含归档 1 条）"),
+              "Read-only verification summary has incorrect counts");
+        Check(File.ReadAllBytes(zip).SequenceEqual(original) && !Directory.Exists(to), "Verification changed data");
+        VerifyOld(dst.Db, existing, old, 1);
         var hash = Transfer.ManifestHash(zip);
         Reject(() => dst.Import(zip, to, delegate {}, "stale"), "stale preview");
         Reject(() => dst.Import(zip, old, delegate {}, hash), "existing directory");
@@ -135,6 +142,8 @@ internal static class Regression
         {
             using (var s = z.GetEntry("project/data.bin").Open()) s.WriteByte(7);
         }
+        Reject(() => Transfer.VerifyArchive(damaged), "same-length tampering during read-only verification");
+        Console.WriteLine("PASS  Read-only archive check, totals and detection of damaged file contents");
         Reject(() => dst.Import(damaged, to, delegate {}, hash), "same-length file tampering");
         Check(!Directory.Exists(to), "Failed import published a project");
         Console.WriteLine("PASS  Project selection, preview binding, file integrity and overwrite protection");
@@ -191,10 +200,38 @@ internal static class Regression
         Console.WriteLine("PASS  Duplicate rejection and preservation of existing chats");
     }
 
+    static string MapHeader(string value)
+    {
+        const string prefix = "{\"type\":\"session_meta\",\"payload\":{\"id\":\"sample\",\"cwd\":\"D:\\\\old\",\"extra\":";
+        var utf8 = new System.Text.UTF8Encoding(false, true);
+        using (var input = new MemoryStream(utf8.GetBytes(prefix + value + "}}")))
+        using (var output = new MemoryStream())
+        {
+            LogMapper.Map(input, output, "sample", @"D:\old", @"E:\new", @"D:\home", @"E:\home");
+            return utf8.GetString(output.ToArray());
+        }
+    }
+
+    static void CheckJsonTokens()
+    {
+        foreach (var invalid in new[] {
+            "undefined", "nul", "NaN", "01", "-01", "1.", ".2", "1e", "1e+", "1true",
+            "\"bad\\x\"", "\"bad\\u12xz\"", "\"bad\\u123\"", "[true,\u00a0false]"
+        })
+            Reject(() => MapHeader(invalid), "malformed JSON value " + invalid);
+
+        const string valid = "[ null,\r true,\tfalse, -0, -0.5E+4, 1e-8, 99999999999999999999999999999999999999, \"\\u4e2d\\n\\/\" ]";
+        var mapped = MapHeader(valid);
+        Check(mapped.Contains("\"cwd\":\"E:\\\\new\"") && mapped.Contains("\"extra\":" + valid),
+              "Valid tokens or their spelling changed during path mapping");
+        Console.WriteLine("PASS  JSON literals, numbers, whitespace and string escapes in session metadata");
+    }
+
     static int Main()
     {
         try
         {
+            CheckJsonTokens();
             Run(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Guid.NewGuid().ToString("N")));
             return 0;
         }
